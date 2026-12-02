@@ -407,6 +407,7 @@ type refreshState struct {
 	GrantHash  string  `json:"grant_hash"`
 	FamilyHash string  `json:"family_hash"`
 	Status     string  `json:"status"`
+	SpentUnix  int64   `json:"spent_unix,omitempty"`
 	Rotations  int     `json:"rotations"`
 }
 
@@ -441,9 +442,12 @@ func (s *RedisStore) CreateRefresh(ctx context.Context, token string, r Refresh)
 	}
 }
 
-// Every consumed hash remains as a spent tombstone until the original family
-// deadline. Replay revokes both family and grant in the same Redis operation.
-const rotateRefreshScript = refreshBindingLua + rateLimitLua + `local raw=redis.call('GET',KEYS[1]); if not raw then return {'missing',''} end; local r=cjson.decode(raw); local now=tonumber(ARGV[1]); if r.refresh.client_id~=ARGV[2] or r.refresh.resource~=ARGV[3] or r.refresh.subject~=ARGV[4] or r.refresh.expires_unix<=now then return {'missing',''} end; if r.family_hash~=ARGV[5] then return {'missing',''} end; local fkey=KEYS[4]; local fraw=redis.call('GET',fkey); if not fraw then return {'missing',''} end; local f=cjson.decode(fraw); if not bound(r.refresh,f.refresh) or r.refresh.family_id~=f.refresh.family_id or r.refresh.grant_id~=f.refresh.grant_id or r.refresh.expires_unix~=f.refresh.expires_unix then return {'missing',''} end; if r.status=='spent' then f.status='revoked'; redis.call('SET',fkey,cjson.encode(f),'EX',r.refresh.expires_unix-now); redis.call('HDEL',KEYS[3],r.grant_hash); return {'replay',''} end; if r.status~='active' or f.status~='active' then return {'missing',''} end; local graw=redis.call('HGET',KEYS[3],r.grant_hash); if not graw then return {'missing',''} end; local g=cjson.decode(graw); if not bound(r.refresh,g) or r.refresh.grant_id~=g.id or g.expires_unix<r.refresh.expires_unix or g.expires_unix<=now then return {'missing',''} end; if redis.call('EXISTS',KEYS[2])==1 then return {'conflict',''} end; if f.rotations>=tonumber(ARGV[6]) then f.status='revoked'; redis.call('SET',fkey,cjson.encode(f),'EX',r.refresh.expires_unix-now); redis.call('HDEL',KEYS[3],r.grant_hash); return {'missing',''} end; if not allow_rate(KEYS[5],tonumber(ARGV[7]),tonumber(ARGV[8])) then return {'limited',''} end; r.status='spent'; redis.call('SET',KEYS[1],cjson.encode(r),'EX',r.refresh.expires_unix-now); r.status='active'; f.rotations=f.rotations+1; redis.call('SET',KEYS[2],cjson.encode(r),'EX',r.refresh.expires_unix-now); redis.call('SET',fkey,cjson.encode(f),'EX',r.refresh.expires_unix-now); return {'ok',cjson.encode(r.refresh)}`
+// Every consumed hash remains as a spent tombstone, stamped with its first use,
+// until the original family deadline. Reuse within the grace window (ARGV[9]
+// seconds after first use) issues another successor in the same family without
+// re-stamping the tombstone, so concurrent clients sharing one token keep the
+// grant. Reuse after the window revokes both family and grant atomically.
+const rotateRefreshScript = refreshBindingLua + rateLimitLua + `local raw=redis.call('GET',KEYS[1]); if not raw then return {'missing',''} end; local r=cjson.decode(raw); local now=tonumber(ARGV[1]); if r.refresh.client_id~=ARGV[2] or r.refresh.resource~=ARGV[3] or r.refresh.subject~=ARGV[4] or r.refresh.expires_unix<=now then return {'missing',''} end; if r.family_hash~=ARGV[5] then return {'missing',''} end; local fkey=KEYS[4]; local fraw=redis.call('GET',fkey); if not fraw then return {'missing',''} end; local f=cjson.decode(fraw); if not bound(r.refresh,f.refresh) or r.refresh.family_id~=f.refresh.family_id or r.refresh.grant_id~=f.refresh.grant_id or r.refresh.expires_unix~=f.refresh.expires_unix then return {'missing',''} end; local graced=false; if r.status=='spent' then if type(r.spent_unix)=='number' and now-r.spent_unix<=tonumber(ARGV[9]) then graced=true else f.status='revoked'; redis.call('SET',fkey,cjson.encode(f),'EX',r.refresh.expires_unix-now); redis.call('HDEL',KEYS[3],r.grant_hash); return {'replay',''} end elseif r.status~='active' then return {'missing',''} end; if f.status~='active' then return {'missing',''} end; local graw=redis.call('HGET',KEYS[3],r.grant_hash); if not graw then return {'missing',''} end; local g=cjson.decode(graw); if not bound(r.refresh,g) or r.refresh.grant_id~=g.id or g.expires_unix<r.refresh.expires_unix or g.expires_unix<=now then return {'missing',''} end; if redis.call('EXISTS',KEYS[2])==1 then return {'conflict',''} end; if f.rotations>=tonumber(ARGV[6]) then f.status='revoked'; redis.call('SET',fkey,cjson.encode(f),'EX',r.refresh.expires_unix-now); redis.call('HDEL',KEYS[3],r.grant_hash); return {'missing',''} end; if not allow_rate(KEYS[5],tonumber(ARGV[7]),tonumber(ARGV[8])) then return {'limited',''} end; if not graced then r.status='spent'; r.spent_unix=now; redis.call('SET',KEYS[1],cjson.encode(r),'EX',r.refresh.expires_unix-now) end; r.status='active'; r.spent_unix=nil; f.rotations=f.rotations+1; redis.call('SET',KEYS[2],cjson.encode(r),'EX',r.refresh.expires_unix-now); redis.call('SET',fkey,cjson.encode(f),'EX',r.refresh.expires_unix-now); return {'ok',cjson.encode(r.refresh)}`
 
 func (s *RedisStore) RotateRefresh(ctx context.Context, oldToken, newToken, clientID, resource string, now time.Time) (Refresh, error) {
 	if !validID(oldToken) || !validID(newToken) || oldToken == newToken || !validID(clientID) || !validID(resource) {
@@ -465,7 +469,7 @@ func (s *RedisStore) RotateRefresh(ctx context.Context, oldToken, newToken, clie
 	if json.Unmarshal(previewRaw, &state) != nil || !validID(state.Refresh.FamilyID) || state.FamilyHash != stateHash(state.Refresh.FamilyID) || state.GrantHash != stateHash(state.Refresh.GrantID) {
 		return Refresh{}, ErrUnavailable
 	}
-	v, e := s.command(ctx, "EVAL", rotateRefreshScript, 5, oldKey, s.prefix+"refresh:"+stateHash(newToken), s.prefix+"grants", s.prefix+"family:"+state.FamilyHash, s.prefix+"rate:"+stateHash(tokenRateBucket(state.Refresh.GrantID)), now.Unix(), clientID, resource, s.owner, state.FamilyHash, maxFamilyRotations, tokenGrantLimit, int64(time.Minute/time.Second))
+	v, e := s.command(ctx, "EVAL", rotateRefreshScript, 5, oldKey, s.prefix+"refresh:"+stateHash(newToken), s.prefix+"grants", s.prefix+"family:"+state.FamilyHash, s.prefix+"rate:"+stateHash(tokenRateBucket(state.Refresh.GrantID)), now.Unix(), clientID, resource, s.owner, state.FamilyHash, maxFamilyRotations, tokenGrantLimit, int64(time.Minute/time.Second), int64(RefreshReuseGrace/time.Second))
 	if e != nil {
 		return Refresh{}, e
 	}

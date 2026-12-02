@@ -64,7 +64,7 @@ func TestRedisRefreshRateIsAtomicPreservesTokenAndCannotBlockReplayRevocation(t 
 		}
 	}
 	// Replays must still revoke a compromised grant when its budget is full.
-	if _, err := a.RotateRefresh(ctx, "initial", "replay", grant.ClientID, grant.Resource, time.Now()); !errors.Is(err, ErrReplay) {
+	if _, err := a.RotateRefresh(ctx, "initial", "replay", grant.ClientID, grant.Resource, time.Now().Add(RefreshReuseGrace+2*time.Second)); !errors.Is(err, ErrReplay) {
 		t.Fatal("rate cap hid refresh replay", err)
 	}
 	if _, err := a.GetGrant(ctx, grant.ID); !errors.Is(err, ErrNotFound) {

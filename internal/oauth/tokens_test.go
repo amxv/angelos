@@ -32,10 +32,10 @@ func TestCoreJWTProfileAndStableKeys(t *testing.T) {
 	out := coreTokenValues(t, w)
 	token := out["access_token"].(string)
 	claims := coreClaims(t, token)
-	if claims.Issuer != Issuer || claims.Audience != Resource || claims.Subject != s.config.OwnerSubject || claims.Expires-claims.Issued != 300 || !validOpaque(claims.ID) || !validOpaque(claims.GrantID) || claims.ClientID != p.Get("client_id") || claims.TokenUse != "access" || claims.Scope != "mail.read mail.send" {
+	if claims.Issuer != Issuer || claims.Audience != Resource || claims.Subject != s.config.OwnerSubject || claims.Expires-claims.Issued != 3600 || !validOpaque(claims.ID) || !validOpaque(claims.GrantID) || claims.ClientID != p.Get("client_id") || claims.TokenUse != "access" || claims.Scope != "mail.read mail.send" {
 		t.Fatal("invalid access claims", claims)
 	}
-	if out["expires_in"] != float64(300) || out["token_type"] != "Bearer" || !validOpaque(out["refresh_token"].(string)) {
+	if out["expires_in"] != float64(3600) || out["token_type"] != "Bearer" || !validOpaque(out["refresh_token"].(string)) {
 		t.Fatal("bad token response", out)
 	}
 	parts := strings.Split(token, ".")
@@ -134,7 +134,7 @@ func TestCorePKCENoDowngradeAndAuthorizationScopeApproval(t *testing.T) {
 	if _, e := s.ApproveAuthorization(context.Background(), a, s.config.OwnerSubject, nil); e == nil {
 		t.Fatal("empty consent approved")
 	}
-	if expiresIn(time.Unix(100, 0), 200) != 100 || expiresIn(time.Unix(100, 0), 1000) != 300 {
+	if expiresIn(time.Unix(100, 0), 200) != 100 || expiresIn(time.Unix(100, 0), 10000) != 3600 {
 		t.Fatal("access lifetime bound")
 	}
 }

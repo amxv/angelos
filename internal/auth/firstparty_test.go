@@ -28,7 +28,7 @@ func TestFirstPartyGrantBoundary(t *testing.T) {
 	claims := func() map[string]any {
 		v := f.claims()
 		v["iat"] = f.now.Unix()
-		v["exp"] = f.now.Add(5 * time.Minute).Unix()
+		v["exp"] = f.now.Add(FirstPartyAccessTTL).Unix()
 		v["gid"], v["client_id"], v["jti"], v["scope"] = "grant-fixture", "client-fixture", "token-fixture", ScopeRead
 		return v
 	}
@@ -55,7 +55,7 @@ func TestFirstPartyGrantBoundary(t *testing.T) {
 		"missing client":  func(v map[string]any) { delete(v, "client_id") },
 		"missing jti":     func(v map[string]any) { delete(v, "jti") },
 		"missing iat":     func(v map[string]any) { delete(v, "iat") },
-		"long lifetime":   func(v map[string]any) { v["exp"] = f.now.Add(301 * time.Second).Unix() },
+		"long lifetime":   func(v map[string]any) { v["exp"] = f.now.Add(FirstPartyAccessTTL + time.Second).Unix() },
 		"audience array":  func(v map[string]any) { v["aud"] = []string{c.ResourceURL} },
 		"unknown scope":   func(v map[string]any) { v["scope"] = ScopeRead + " admin" },
 		"duplicate scope": func(v map[string]any) { v["scope"] = ScopeRead + " " + ScopeRead },

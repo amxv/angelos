@@ -27,12 +27,12 @@ type coreMemoryStore struct {
 	state   map[string][]byte
 	grants  map[string]Grant
 	refresh map[string]Refresh
-	spent   map[string]bool
+	spent   map[string]time.Time
 	fail    bool
 }
 
 func newCoreMemoryStore() *coreMemoryStore {
-	return &coreMemoryStore{state: map[string][]byte{}, grants: map[string]Grant{}, refresh: map[string]Refresh{}, spent: map[string]bool{}}
+	return &coreMemoryStore{state: map[string][]byte{}, grants: map[string]Grant{}, refresh: map[string]Refresh{}, spent: map[string]time.Time{}}
 }
 func (m *coreMemoryStore) Put(_ context.Context, bucket, id string, value []byte, _ time.Duration) error {
 	m.mu.Lock()
@@ -160,14 +160,17 @@ func (m *coreMemoryStore) RotateRefresh(_ context.Context, old, next, client, re
 	if !ok || r.ClientID != client || r.Resource != resource || r.ExpiresUnix <= now.Unix() {
 		return Refresh{}, ErrNotFound
 	}
-	if m.spent[old] {
+	spentAt, spent := m.spent[old]
+	if spent && now.Sub(spentAt) > RefreshReuseGrace {
 		delete(m.grants, r.GrantID)
 		return Refresh{}, ErrReplay
 	}
 	if _, ok := m.grants[r.GrantID]; !ok {
 		return Refresh{}, ErrNotFound
 	}
-	m.spent[old] = true
+	if !spent {
+		m.spent[old] = now
+	}
 	m.refresh[next] = r
 	return r, nil
 }
@@ -432,6 +435,16 @@ func TestCoreRefreshRotationReplayRevocationAndScope(t *testing.T) {
 	if err := s.GrantActive(context.Background(), claims.GrantID, claims.ClientID, claims.Subject, []string{ScopeRead, ScopeSend}); err != nil {
 		t.Fatal(err)
 	}
+	// A parallel client holding the same refresh token may still use it
+	// within the grace window; that must not sign either client out.
+	if w = coreToken(s, refresh); w.Code != 200 {
+		t.Fatal("reuse within grace rejected", w.Code, w.Body.String())
+	}
+	if err := s.GrantActive(context.Background(), claims.GrantID, claims.ClientID, claims.Subject, []string{ScopeRead}); err != nil {
+		t.Fatal("reuse within grace revoked the grant", err)
+	}
+	start := s.now()
+	s.now = func() time.Time { return start.Add(RefreshReuseGrace + time.Second) }
 	if w = coreToken(s, refresh); w.Code != 400 {
 		t.Fatal("replay accepted", w.Code)
 	}

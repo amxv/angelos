@@ -382,7 +382,7 @@ func TestRedisOAuthRefreshRotatesAndReplayRevokesGrant(t *testing.T) {
 	}
 	assertRedisTTL(t, r, a.prefix+"refresh:"+stateHash("refresh-original"), 3600)
 	restarted := testStore(t, r, a.owner)
-	if _, e := restarted.RotateRefresh(ctx, "refresh-original", "refresh-attacker", g.ClientID, g.Resource, time.Now()); e != ErrReplay {
+	if _, e := restarted.RotateRefresh(ctx, "refresh-original", "refresh-attacker", g.ClientID, g.Resource, time.Now().Add(RefreshReuseGrace+2*time.Second)); e != ErrReplay {
 		t.Fatal("replay not detected after restart", e)
 	}
 	if _, e := b.GetGrant(ctx, g.ID); e != ErrNotFound {
@@ -392,7 +392,10 @@ func TestRedisOAuthRefreshRotatesAndReplayRevokesGrant(t *testing.T) {
 		t.Fatal("family survived replay", e)
 	}
 }
-func TestRedisOAuthConcurrentRefreshHasOneWinnerThenRevokes(t *testing.T) {
+
+// Parallel clients that share one stored refresh token, such as several
+// Claude Code processes starting together, must all keep the grant.
+func TestRedisOAuthConcurrentRefreshWithinGraceKeepsGrant(t *testing.T) {
 	a, b, _ := oauthRedisFixture(t)
 	ctx := context.Background()
 	g := fixtureGrant(a)
@@ -402,6 +405,7 @@ func TestRedisOAuthConcurrentRefreshHasOneWinnerThenRevokes(t *testing.T) {
 	if e := a.CreateRefresh(ctx, "original", fixtureRefresh(g)); e != nil {
 		t.Fatal(e)
 	}
+	start := time.Now()
 	var winners atomic.Int32
 	var wg sync.WaitGroup
 	for i := 0; i < 24; i++ {
@@ -412,20 +416,36 @@ func TestRedisOAuthConcurrentRefreshHasOneWinnerThenRevokes(t *testing.T) {
 			if i%2 == 0 {
 				s = b
 			}
-			_, e := s.RotateRefresh(ctx, "original", fmt.Sprintf("next-%d", i), g.ClientID, g.Resource, time.Now())
-			if e == nil {
+			if _, e := s.RotateRefresh(ctx, "original", fmt.Sprintf("next-%d", i), g.ClientID, g.Resource, start); e == nil {
 				winners.Add(1)
-			} else if e != ErrReplay && e != ErrNotFound {
+			} else {
 				t.Error(e)
 			}
 		}(i)
 	}
 	wg.Wait()
-	if winners.Load() != 1 {
-		t.Fatalf("rotation winners: %d", winners.Load())
+	if winners.Load() != 24 {
+		t.Fatalf("rotation winners within grace: %d", winners.Load())
+	}
+	if _, e := a.GetGrant(ctx, g.ID); e != nil {
+		t.Fatal("concurrent refresh within grace revoked the grant", e)
+	}
+	// The grace window is measured from the first spend and is not extended
+	// by later reuse.
+	if _, e := b.RotateRefresh(ctx, "original", "late-in-window", g.ClientID, g.Resource, start.Add(RefreshReuseGrace)); e != nil {
+		t.Fatal("reuse at the end of the grace window rejected", e)
+	}
+	if _, e := a.RotateRefresh(ctx, "next-3", "next-3-successor", g.ClientID, g.Resource, start.Add(time.Second)); e != nil {
+		t.Fatal("sibling successor unusable", e)
+	}
+	if _, e := a.RotateRefresh(ctx, "original", "after-grace", g.ClientID, g.Resource, start.Add(RefreshReuseGrace+time.Second)); e != ErrReplay {
+		t.Fatal("reuse after grace not treated as replay", e)
 	}
 	if _, e := a.GetGrant(ctx, g.ID); e != ErrNotFound {
-		t.Fatal("concurrent replay failed to revoke", e)
+		t.Fatal("replay after grace failed to revoke", e)
+	}
+	if _, e := b.RotateRefresh(ctx, "next-5", "family-survivor", g.ClientID, g.Resource, start.Add(RefreshReuseGrace+time.Second)); e != ErrNotFound {
+		t.Fatal("family survived replay after grace", e)
 	}
 }
 func TestRedisOAuthGrantBindingsRevocationAndLimits(t *testing.T) {
@@ -558,7 +578,7 @@ func TestRedisOAuthAmbiguousRefreshAndBootstrapNeverRetry(t *testing.T) {
 	if r.requests.Load() != before+2 {
 		t.Fatal("rotation retried beyond GET plus EVAL")
 	}
-	if _, e := b.RotateRefresh(ctx, "original", "retry-new", g.ClientID, g.Resource, time.Now()); e != ErrReplay {
+	if _, e := b.RotateRefresh(ctx, "original", "retry-new", g.ClientID, g.Resource, time.Now().Add(RefreshReuseGrace+2*time.Second)); e != ErrReplay {
 		t.Fatal("lost-response token reused", e)
 	}
 	if _, e := b.GetGrant(ctx, g.ID); e != ErrNotFound {

@@ -21,6 +21,10 @@ const (
 	ScopeSend      = "mail.send"
 	MetadataPath   = "/.well-known/oauth-protected-resource"
 	requestTimeout = 5 * time.Second
+	// FirstPartyAccessTTL is the fixed lifetime of first-party access JWTs and
+	// the maximum exp-iat span the resource server accepts. Revocation does not
+	// depend on it: every authenticated request rechecks the grant in Redis.
+	FirstPartyAccessTTL = time.Hour
 )
 
 // Config contains only public issuer information and an explicit owner allowlist.

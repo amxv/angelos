@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/amxv/angelos/internal/auth"
 )
 
 const (
@@ -25,12 +27,17 @@ const (
 	Resource     = Issuer + "/mcp"
 	MetadataPath = "/.well-known/oauth-authorization-server"
 	JWKSPath     = "/oauth/jwks.json"
-	AccessTTL    = 5 * time.Minute
+	AccessTTL    = auth.FirstPartyAccessTTL
 	CodeTTL      = 5 * time.Minute
 	GrantTTL     = 30 * 24 * time.Hour
-	ScopeRead    = "mail.read"
-	ScopeWrite   = "mail.write"
-	ScopeSend    = "mail.send"
+	// RefreshReuseGrace lets clients that share one stored refresh token, such
+	// as parallel CLI processes, refresh at the same moment without the second
+	// request counting as replay. It runs from the token's first use and is never
+	// extended; reuse after it revokes the grant.
+	RefreshReuseGrace = 60 * time.Second
+	ScopeRead         = "mail.read"
+	ScopeWrite        = "mail.write"
+	ScopeSend         = "mail.send"
 )
 
 var ErrDisabled = errors.New("first-party OAuth is disabled")

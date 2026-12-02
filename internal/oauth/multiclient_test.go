@@ -212,6 +212,8 @@ func testMultiplePublicClients(t *testing.T, store Store) {
 	// Replaying only Claude's spent token revokes that grant, not any other
 	// client or another independently approved connection belonging to Claude.
 	secondClaude := multiClientTokens(t, s, c.Clients[0].ID, full)
+	start := s.now()
+	s.now = func() time.Time { return start.Add(RefreshReuseGrace + time.Second) }
 	if w = coreToken(s, refresh); w.Code != 400 {
 		t.Fatal("spent refresh accepted", w.Code)
 	}

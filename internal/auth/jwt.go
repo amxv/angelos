@@ -140,7 +140,7 @@ func (a *Authenticator) verify(ctx context.Context, token string) (Principal, er
 		jti, jtiOK := stringValue(claims, "jti")
 		grantID, grantOK := stringValue(claims, "gid")
 		clientID, clientOK := stringValue(claims, "client_id")
-		if !audienceOK || audience != a.config.ResourceURL || !issuedOK || expires-issued > 300 || !jtiOK || !boundedIdentifier(jti) || !grantOK || !boundedIdentifier(grantID) || !clientOK || !boundedIdentifier(clientID) || len(scopes) == 0 || len(scopes) > 3 {
+		if !audienceOK || audience != a.config.ResourceURL || !issuedOK || expires-issued > int64(FirstPartyAccessTTL.Seconds()) || !jtiOK || !boundedIdentifier(jti) || !grantOK || !boundedIdentifier(grantID) || !clientOK || !boundedIdentifier(clientID) || len(scopes) == 0 || len(scopes) > 3 {
 			return Principal{}, ErrInvalidToken
 		}
 		seen := make(map[string]bool)
