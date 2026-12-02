@@ -10,7 +10,9 @@ The release history for Angelos. For instructions that apply across versions, us
 
 An **Unreleased** entry describes work being prepared, not a published release. Check [GitHub Releases](https://github.com/amxv/angelos/releases) for publication status. Earlier version entries are reconstructed from the versioned implementation and documentation linked below; release dates are omitted where publication dates have not been verified.
 
-## 0.12.2 — Unreleased
+## 0.12.2 — Released 2026-12-02
+
+[Published release](https://github.com/amxv/angelos/releases/tag/v0.12.2) · [Source at v0.12.2](https://github.com/amxv/angelos/commit/9081b86c7d528bd3fd29a4cdd17056d050766455)
 
 - Fixed sign-outs when several Claude Code or Codex processes refresh at the same moment. They share one stored refresh token, and Angelos treated the second refresh as token replay and revoked the grant. A consumed refresh token now stays usable for 60 seconds after its first use; each use issues its own successor, and reuse after the window still revokes the grant. See [refresh-token reuse](/docs/oauth-reference#protocol-and-token-contract).
 - First-party access tokens now last one hour instead of five minutes, so Claude Code no longer refreshes the token on almost every start and can reuse its cached tool list instead of waiting for Angelos. Revocation is unchanged: every MCP request still rechecks the grant, so revoking it or disabling a client takes effect on the next call. See [Connect Claude Code or Codex](/docs/claude-code-codex).
