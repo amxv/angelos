@@ -3,5 +3,5 @@
   "automatic": true,
   "config_epoch": 1,
   "state_epoch": 1,
-  "notes": "Fixes MCP requests that could wait for tool-list change notifications until the host timed out, and adds opt-in Claude.ai custom connector sign-in with default OAuth settings (ANGELOS_OAUTH_CLAUDE_AI_CIMD_ENABLED, default off). Existing OAuth, Redis, mailbox state, and configuration remain compatible. No workflow or updater control changes since 0.12.0."
+  "notes": "Fixes OAuth sign-outs when several clients, such as parallel Claude Code processes, refresh with the same stored token: a spent refresh token stays usable for 60 seconds after first use, and later reuse still revokes the grant. First-party access tokens now last one hour instead of five minutes; every MCP request still rechecks the grant, so revocation remains immediate. Existing OAuth grants, refresh tokens, Redis, mailbox state, and configuration remain compatible. When rotating a signing key, keep the old verification key for at least one hour. No workflow or updater control changes since 0.12.1."
 }
