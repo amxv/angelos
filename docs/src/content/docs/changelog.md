@@ -14,7 +14,9 @@ An **Unreleased** entry describes work being prepared, not a published release. 
 
 - Fixed connections that signed out 30 days after approval even while in daily use. Claude.ai, ChatGPT, Claude Code, and Codex all lost access on day 30 because refreshing never extended the grant. A grant now expires 30 days after its last refresh, and no later than one year after approval. See [refresh tokens](/docs/oauth-reference#protocol-and-token-contract).
 
-**Upgrade notes:** No migration is required. Existing grants start sliding on their next refresh; a grant that already expired needs one more sign-in.
+- **Security:** updated the Go build and CI toolchain to 1.27.5 and `golang.org/x/net` to 0.64.0 for the reachable vulnerabilities [GO-2026-7037](https://pkg.go.dev/vuln/GO-2026-7037), [GO-2026-7038](https://pkg.go.dev/vuln/GO-2026-7038), [GO-2026-7049](https://pkg.go.dev/vuln/GO-2026-7049), [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051), and [GO-2026-7052](https://pkg.go.dev/vuln/GO-2026-7052) in `net/http`, HTTP/2, and `encoding/json`. The x/net update also raises the indirect `golang.org/x/crypto`, `sync`, `sys`, and `text` modules. See [testing](/docs/testing).
+
+**Upgrade notes:** No migration is required. Existing deployments must be rebuilt with the patched toolchain to receive the standard-library fixes. Existing grants start sliding on their next refresh; a grant that already expired needs one more sign-in.
 
 ## 0.12.2 — Released 2026-12-02
 
