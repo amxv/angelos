@@ -10,7 +10,9 @@ The release history for Angelos. For instructions that apply across versions, us
 
 An **Unreleased** entry describes work being prepared, not a published release. Check [GitHub Releases](https://github.com/amxv/angelos/releases) for publication status. Earlier version entries are reconstructed from the versioned implementation and documentation linked below; release dates are omitted where publication dates have not been verified.
 
-## 0.12.3 — Unreleased
+## 0.12.3 — Released 2026-12-20
+
+[Published release](https://github.com/amxv/angelos/releases/tag/v0.12.3) · [Source at v0.12.3](https://github.com/amxv/angelos/commit/a60d08d15905a860f1ad46492ef321e1cd313a81)
 
 - Fixed connections that signed out 30 days after approval even while in daily use. Claude.ai, ChatGPT, Claude Code, and Codex all lost access on day 30 because refreshing never extended the grant. A grant now expires 30 days after its last refresh, and no later than one year after approval. See [refresh tokens](/docs/oauth-reference#protocol-and-token-contract).
 
