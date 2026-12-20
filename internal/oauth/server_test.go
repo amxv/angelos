@@ -165,12 +165,18 @@ func (m *coreMemoryStore) RotateRefresh(_ context.Context, old, next, client, re
 		delete(m.grants, r.GrantID)
 		return Refresh{}, ErrReplay
 	}
-	if _, ok := m.grants[r.GrantID]; !ok {
+	g, ok := m.grants[r.GrantID]
+	if !ok {
 		return Refresh{}, ErrNotFound
 	}
 	if !spent {
 		m.spent[old] = now
 	}
+	if exp := min(now.Add(GrantIdleTTL).Unix(), g.CreatedUnix+int64(GrantMaxLifetime/time.Second)); exp > g.ExpiresUnix {
+		g.ExpiresUnix = exp
+		m.grants[r.GrantID] = g
+	}
+	r.ExpiresUnix = g.ExpiresUnix
 	m.refresh[next] = r
 	return r, nil
 }

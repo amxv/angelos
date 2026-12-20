@@ -29,7 +29,11 @@ const (
 	JWKSPath     = "/oauth/jwks.json"
 	AccessTTL    = auth.FirstPartyAccessTTL
 	CodeTTL      = 5 * time.Minute
-	GrantTTL     = 30 * 24 * time.Hour
+	// GrantIdleTTL is how long a grant lives without a refresh. Each refresh
+	// slides the deadline to GrantIdleTTL from then, capped at GrantMaxLifetime
+	// after approval, so connections in regular use do not expire every month.
+	GrantIdleTTL     = 30 * 24 * time.Hour
+	GrantMaxLifetime = 365 * 24 * time.Hour
 	// RefreshReuseGrace lets clients that share one stored refresh token, such
 	// as parallel CLI processes, refresh at the same moment without the second
 	// request counting as replay. It runs from the token's first use and is never

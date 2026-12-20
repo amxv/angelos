@@ -449,7 +449,7 @@ var browserTemplate = template.Must(template.New("browser").Funcs(template.FuncM
                 <label class="permission-row"><input type="checkbox" name="scope" value="{{.}}" checked><span class="permission-copy"><strong>{{.}}</strong><span>{{if eq . "mail.read"}}Read mailbox contents, search, and view folders. Required to connect.{{end}}{{if eq . "mail.write"}}Change flags and folders, move or trash messages, save drafts, and permanently delete messages when the server deletion gate is enabled.{{end}}{{if eq . "mail.send"}}Prepare and send email as this mailbox when sending is enabled. Sending may disclose content and cannot be undone.{{end}}</span></span></label>
               {{end}}
             </fieldset>
-            <p class="fine-print">Only selected permissions are granted. Write, send, and delete actions also depend on the operator's server gates and your client's action confirmations. Access can renew for up to 30 days; revoke it at any time.</p>
+            <p class="fine-print">Only selected permissions are granted. Write, send, and delete actions also depend on the operator's server gates and your client's action confirmations. Access renews while in use and lapses after 30 idle days, or one year after approval; revoke it at any time.</p>
             <div class="approval-actions"><button class="button button-primary" name="decision" value="approve">Approve selected permissions <span class="button-arrow" aria-hidden="true">↗</span></button><button class="button button-outline" name="decision" value="deny">Deny</button></div>
           </form>
         {{end}}

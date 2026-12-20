@@ -92,7 +92,7 @@ Leave the client secret empty: these are public clients that use PKCE. A port-fr
 - The port chosen at login is accepted as described in [RFC 8252 section 7.3](https://www.rfc-editor.org/rfc/rfc8252#section-7.3). The scheme, host spelling, path, and query must match exactly, and the code exchange must repeat the exact callback, including its port.
 - PKCE S256, the exact `/mcp` resource, and the issuer-bound `iss` response parameter apply as for every other client. See the [OAuth reference](/docs/oauth-reference#client-validation).
 - Each sign-in creates its own grant. Review and revoke grants at `/oauth/grants`. `claude mcp logout` and `codex mcp logout` delete only the local tokens; Angelos has no token-revocation endpoint, so revoke the grant there too.
-- Turning a switch off denies refresh and the existing access tokens for that identity. Access tokens last one hour and refresh automatically; a grant expires after 30 days, after which you sign in again. Revoking the grant or turning a switch off still takes effect on the next request, because every MCP call rechecks the grant.
+- Turning a switch off denies refresh and the existing access tokens for that identity. Access tokens last one hour and refresh automatically; a grant expires after 30 days without use, or one year after you approved it, after which you sign in again. Revoking the grant or turning a switch off still takes effect on the next request, because every MCP call rechecks the grant.
 - Several Claude Code or Codex processes can start at once and refresh with the same stored token. A refresh token stays usable for 60 seconds after its first use, so these parallel refreshes do not sign you out. See [refresh-token reuse](/docs/oauth-reference#protocol-and-token-contract).
 
 ## Troubleshooting
@@ -103,4 +103,4 @@ Leave the client secret empty: these are public clients that use PKCE. A port-fr
 | Claude Code reports that the server does not support dynamic client registration | No metadata identity is enabled. Enable the Claude Code switch, or use a predefined client. |
 | The callback page doesn't load after approval | The CLI's listener stopped. Start sign-in again, or paste the full callback URL into the CLI prompt (`--no-browser` for either CLI). |
 | `Consent request expired or superseded` | Restart sign-in from the CLI. Each attempt has its own pending request. |
-| Tools stop working after about 30 days | The grant expired. Run `claude mcp login angelos` or `codex mcp login angelos`. |
+| Tools stop working after 30 idle days, or a year after sign-in | The grant expired. Run `claude mcp login angelos` or `codex mcp login angelos`. |

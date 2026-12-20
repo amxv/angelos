@@ -373,8 +373,8 @@ func TestRedisOAuthRefreshRotatesAndReplayRevokesGrant(t *testing.T) {
 		t.Fatal("wrong resource accepted", e)
 	}
 	rotated, e := b.RotateRefresh(ctx, "refresh-original", "refresh-next", g.ClientID, g.Resource, time.Now())
-	if e != nil || rotated.ExpiresUnix != g.ExpiresUnix {
-		t.Fatal("rotation failed or extended expiry", e)
+	if e != nil || rotated.ExpiresUnix <= g.ExpiresUnix {
+		t.Fatal("rotation failed or did not slide expiry", e)
 	}
 	raw, e := r.Command(ctx, "GET", a.prefix+"refresh:"+stateHash("refresh-original"))
 	if e != nil || !strings.Contains(string(raw), "spent") {
@@ -511,7 +511,10 @@ func TestRedisOAuthFailureAndAmbiguousConsumeNeverRetries(t *testing.T) {
 	}
 	r.unavailable.Store(false)
 }
-func TestRedisOAuthRefreshTTLAbsoluteAndUnknownFails(t *testing.T) {
+
+// A grant nobody refreshes lapses at its deadline, and its refresh token cannot
+// revive it.
+func TestRedisOAuthIdleGrantExpiresAndUnknownFails(t *testing.T) {
 	a, b, r := oauthRedisFixture(t)
 	ctx := context.Background()
 	g := fixtureGrant(a)
@@ -522,16 +525,12 @@ func TestRedisOAuthRefreshTTLAbsoluteAndUnknownFails(t *testing.T) {
 	if e := a.CreateRefresh(ctx, "old", fixtureRefresh(g)); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := b.RotateRefresh(ctx, "old", "new", g.ClientID, g.Resource, time.Now()); e != nil {
-		t.Fatal(e)
-	}
 	assertRedisTTL(t, r, a.prefix+"refresh:"+stateHash("old"), 2)
-	assertRedisTTL(t, r, a.prefix+"refresh:"+stateHash("new"), 2)
 	deadline := time.Now().Add(4 * time.Second)
 	for time.Now().Before(deadline) {
 		_, e := a.GetGrant(ctx, g.ID)
 		if e == ErrNotFound {
-			if _, e := b.RotateRefresh(ctx, "new", "later", g.ClientID, g.Resource, time.Now()); e != ErrNotFound {
+			if _, e := b.RotateRefresh(ctx, "old", "later", g.ClientID, g.Resource, time.Now()); e != ErrNotFound {
 				t.Fatal("expired family renewed", e)
 			}
 			return
@@ -625,5 +624,73 @@ func TestRedisOAuthSingleFamilyPerGrantAndRotationBound(t *testing.T) {
 	}
 	if _, e := a.GetGrant(ctx, g.ID); e != ErrNotFound {
 		t.Fatal("rotation bound did not revoke", e)
+	}
+}
+
+// A refresh slides the grant, its family and the new token to GrantIdleTTL from
+// now, capped at GrantMaxLifetime after approval, without weakening replay or
+// grace handling for tokens issued before the extension.
+func TestRedisOAuthRefreshSlidesGrantWithinMaxLifetime(t *testing.T) {
+	a, b, r := oauthRedisFixture(t)
+	ctx := context.Background()
+	g := fixtureGrant(a)
+	if e := a.CreateGrant(ctx, g); e != nil {
+		t.Fatal(e)
+	}
+	if e := a.CreateRefresh(ctx, "original", fixtureRefresh(g)); e != nil {
+		t.Fatal(e)
+	}
+	now := time.Now()
+	next, e := a.RotateRefresh(ctx, "original", "slid", g.ClientID, g.Resource, now)
+	if e != nil {
+		t.Fatal(e)
+	}
+	want := now.Add(GrantIdleTTL).Unix()
+	if next.ExpiresUnix != want {
+		t.Fatal("refresh not slid", next.ExpiresUnix, want)
+	}
+	got, e := b.GetGrant(ctx, g.ID)
+	if e != nil || got.ExpiresUnix != want || got.CreatedUnix != g.CreatedUnix {
+		t.Fatal("grant not slid", got, e)
+	}
+	idle := int(GrantIdleTTL / time.Second)
+	for _, key := range []string{a.prefix + "refresh:" + stateHash("slid"), a.prefix + "family:" + stateHash("family"), a.prefix + "grants"} {
+		assertRedisTTL(t, r, key, idle)
+		v, _ := r.Command(ctx, "TTL", key)
+		var n int
+		if json.Unmarshal(v, &n) != nil || n < idle-60 {
+			t.Fatal("record retention not extended", key, string(v))
+		}
+	}
+	// The spent original keeps its own shorter deadline but still works within
+	// the grace window after the family was extended, and replay still revokes.
+	if _, e = b.RotateRefresh(ctx, "original", "graced", g.ClientID, g.Resource, now.Add(time.Second)); e != nil {
+		t.Fatal("grace reuse after extension rejected", e)
+	}
+	if _, e = b.RotateRefresh(ctx, "slid", "slid-again", g.ClientID, g.Resource, now.Add(2*time.Second)); e != nil {
+		t.Fatal("slid token unusable", e)
+	}
+	if _, e = a.RotateRefresh(ctx, "original", "replay", g.ClientID, g.Resource, now.Add(RefreshReuseGrace+2*time.Second)); e != ErrReplay {
+		t.Fatal("replay after extension not revoked", e)
+	}
+	if _, e = a.GetGrant(ctx, g.ID); e != ErrNotFound {
+		t.Fatal("replay after extension kept grant", e)
+	}
+
+	// Near the hard limit a refresh extends only to GrantMaxLifetime after approval.
+	old := fixtureGrant(a)
+	old.ID = "old-grant"
+	old.CreatedUnix = now.Add(-GrantMaxLifetime + 24*time.Hour).Unix()
+	if e = a.CreateGrant(ctx, old); e != nil {
+		t.Fatal(e)
+	}
+	ref := fixtureRefresh(old)
+	ref.FamilyID = "old-family"
+	if e = a.CreateRefresh(ctx, "old-original", ref); e != nil {
+		t.Fatal(e)
+	}
+	capped, e := a.RotateRefresh(ctx, "old-original", "old-next", old.ClientID, old.Resource, now)
+	if e != nil || capped.ExpiresUnix != old.CreatedUnix+int64(GrantMaxLifetime/time.Second) {
+		t.Fatal("max lifetime not enforced", capped.ExpiresUnix, e)
 	}
 }

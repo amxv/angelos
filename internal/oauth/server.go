@@ -226,7 +226,7 @@ func (s *Server) ApproveAuthorization(ctx context.Context, a AuthorizationReques
 		return "", err
 	}
 	now := s.now()
-	grant := Grant{ID: grantID, Subject: subject, ClientID: client.ID, ClientName: client.Name, Resource: s.config.Resource, Scopes: approved, CreatedUnix: now.Unix(), ExpiresUnix: now.Add(GrantTTL).Unix()}
+	grant := Grant{ID: grantID, Subject: subject, ClientID: client.ID, ClientName: client.Name, Resource: s.config.Resource, Scopes: approved, CreatedUnix: now.Unix(), ExpiresUnix: now.Add(GrantIdleTTL).Unix()}
 	if err := s.store.CreateGrant(ctx, grant); err != nil {
 		return "", err
 	}
