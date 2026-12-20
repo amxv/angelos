@@ -3,5 +3,5 @@
   "automatic": true,
   "config_epoch": 1,
   "state_epoch": 1,
-  "notes": "Fixes OAuth sign-outs when several clients, such as parallel Claude Code processes, refresh with the same stored token: a spent refresh token stays usable for 60 seconds after first use, and later reuse still revokes the grant. First-party access tokens now last one hour instead of five minutes; every MCP request still rechecks the grant, so revocation remains immediate. Existing OAuth grants, refresh tokens, Redis, mailbox state, and configuration remain compatible. When rotating a signing key, keep the old verification key for at least one hour. No workflow or updater control changes since 0.12.1."
+  "notes": "Fixes OAuth connections that signed out 30 days after approval even while in daily use: each refresh now moves the grant's deadline to 30 days from then, up to one year after approval, and idle grants still lapse after 30 days. Updates the Go toolchain to 1.27.5 and golang.org/x/net to 0.64.0 for reachable net/http, HTTP/2, and encoding/json vulnerabilities; rebuild to receive them. Existing OAuth grants, refresh tokens, Redis, mailbox state, and configuration remain compatible; existing grants start sliding on their next refresh. No workflow or updater control changes since 0.12.2."
 }
